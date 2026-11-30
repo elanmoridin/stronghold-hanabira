@@ -1,0 +1,88 @@
+mod config;
+
+use axum::{extract::State, routing::get, Json, Router};
+use serde::Serialize;
+use sqlx::{sqlite::SqlitePoolOptions, SqlitePool};
+use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
+
+#[derive(Serialize)]
+struct Health {
+    status: &'static str,
+    version: &'static str,
+    db: bool,
+}
+
+async fn health(State(pool): State<SqlitePool>) -> Json<Health> {
+    let db = sqlx::query("SELECT 1").execute(&pool).await.is_ok();
+    Json(Health {
+        status: "ok",
+        version: env!("CARGO_PKG_VERSION"),
+        db,
+    })
+}
+
+fn app(pool: SqlitePool) -> Router {
+    Router::new()
+        .route("/api/health", get(health))
+        .with_state(pool)
+}
+
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    tracing_subscriber::registry()
+        .with(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| "hanabira_server=info".into()),
+        )
+        .with(tracing_subscriber::fmt::layer())
+        .init();
+
+    let config = config::Config::from_env();
+    tracing::info!(?config, "starting hanabira-server");
+
+    let pool = SqlitePoolOptions::new()
+        .max_connections(5)
+        .connect_with(
+            config
+                .database_url
+                .parse::<sqlx::sqlite::SqliteConnectOptions>()?
+                .create_if_missing(true),
+        )
+        .await?;
+    sqlx::migrate!("./migrations").run(&pool).await?;
+    tracing::info!("migrations applied");
+
+    let listener = tokio::net::TcpListener::bind(config.listen_addr()).await?;
+    tracing::info!(addr = %config.listen_addr(), "listening");
+    axum::serve(listener, app(pool)).await?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::{
+        body::Body,
+        http::{Request, StatusCode},
+    };
+    use tower::ServiceExt;
+
+    #[tokio::test]
+    async fn health_ok() {
+        let pool = SqlitePoolOptions::new()
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        sqlx::migrate!("./migrations").run(&pool).await.unwrap();
+        let resp = app(pool)
+            .oneshot(
+                Request::builder()
+                    .uri("/api/health")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+    }
+}
