@@ -5,6 +5,8 @@ pub struct Config {
     pub host: String,
     pub port: u16,
     pub database_url: String,
+    /// Path to reference.db built by hanabira-build-reference (read-only).
+    pub reference_db: String,
 }
 
 impl Config {
@@ -17,6 +19,8 @@ impl Config {
                 .unwrap_or(8080),
             database_url: std::env::var("HANABIRA_DATABASE_URL")
                 .unwrap_or_else(|_| "sqlite://hanabira.db".into()),
+            reference_db: std::env::var("HANABIRA_REFERENCE_DB")
+                .unwrap_or_else(|_| "reference.db".into()),
         }
     }
 

@@ -1,4 +1,5 @@
 mod config;
+mod e_api;
 
 use axum::{extract::State, routing::get, Json, Router};
 use serde::Serialize;
@@ -21,10 +22,11 @@ async fn health(State(pool): State<SqlitePool>) -> Json<Health> {
     })
 }
 
-fn app(pool: SqlitePool) -> Router {
+fn app(pool: SqlitePool, ref_pool: SqlitePool) -> Router {
     Router::new()
         .route("/api/health", get(health))
         .with_state(pool)
+        .merge(e_api::router(e_api::EApiState { pool: ref_pool }))
 }
 
 #[tokio::main]
@@ -52,9 +54,20 @@ async fn main() -> anyhow::Result<()> {
     sqlx::migrate!("./migrations").run(&pool).await?;
     tracing::info!("migrations applied");
 
+    // reference.db is a built artifact (hanabira-build-reference) — read-only.
+    let ref_pool = SqlitePoolOptions::new()
+        .max_connections(10)
+        .connect_with(
+            sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(&config.reference_db)
+                .read_only(true),
+        )
+        .await?;
+    tracing::info!(path = %config.reference_db, "reference.db open (read-only)");
+
     let listener = tokio::net::TcpListener::bind(config.listen_addr()).await?;
     tracing::info!(addr = %config.listen_addr(), "listening");
-    axum::serve(listener, app(pool)).await?;
+    axum::serve(listener, app(pool, ref_pool)).await?;
     Ok(())
 }
 
@@ -74,7 +87,11 @@ mod tests {
             .await
             .unwrap();
         sqlx::migrate!("./migrations").run(&pool).await.unwrap();
-        let resp = app(pool)
+        let ref_pool = SqlitePoolOptions::new()
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        let resp = app(pool, ref_pool)
             .oneshot(
                 Request::builder()
                     .uri("/api/health")

@@ -32,8 +32,15 @@ def call(method, path, body):
         return status, raw.decode("utf-8", "replace")[:2000]
 
 fail = 0
+run = 0
+ONLY = None
+if "-k" in sys.argv:
+    ONLY = sys.argv[sys.argv.index("-k") + 1]
 fixtures = sorted((HERE / "fixtures").glob("*.json"))
 for f in fixtures:
+    if ONLY and not f.name.startswith(ONLY):
+        continue
+    run += 1
     rec = json.loads(f.read_text())
     rq, rs = rec["request"], rec["response"]
     status, body = call(rq["method"], rq["path"], rq["body"])
@@ -47,7 +54,7 @@ for f in fixtures:
 
 corpus = HERE / "furigana-corpus.jsonl"
 cfail = ctotal = 0
-if corpus.exists():
+if corpus.exists() and (ONLY is None or "d_" in ONLY):
     for line in corpus.read_text().splitlines():
         rec = json.loads(line)
         ctotal += 1
@@ -58,5 +65,5 @@ if corpus.exists():
             if cfail <= 10:
                 print(f"FAIL corpus #{rec['id']} {rec['text']}")
 
-print(f"fixtures: {len(fixtures) - fail}/{len(fixtures)} match; corpus: {ctotal - cfail}/{ctotal} match")
+print(f"fixtures: {run - fail}/{run} match; corpus: {ctotal - cfail}/{ctotal} match")
 sys.exit(1 if (fail or cfail) else 0)
