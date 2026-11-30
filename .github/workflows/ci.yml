@@ -107,8 +107,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: frontend-next
-            context: frontend-next
           - name: express-db
             context: backend/express
           - name: flask-dynamic-db
