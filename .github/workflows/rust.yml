@@ -45,7 +45,7 @@ jobs:
       - run: cargo test --workspace
       - run: cargo generate-lockfile
 
-  contract-e-api:
+  contract-api:
     needs: check
     runs-on: ubuntu-24.04
     steps:
@@ -64,6 +64,8 @@ jobs:
           echo "server never became healthy"; exit 1
       - name: run e-api contract fixtures
         run: HANABIRA_BASE=http://127.0.0.1:8911 python3 tests/contract/verify.py -k e_
+      - name: run f-api contract fixtures
+        run: HANABIRA_BASE=http://127.0.0.1:8911 python3 tests/contract/verify.py -k f_
       - name: stop server
         if: always()
         run: kill "$(cat /tmp/server.pid)" 2>/dev/null || true
