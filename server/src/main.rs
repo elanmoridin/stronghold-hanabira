@@ -1,5 +1,6 @@
 mod config;
 mod e_api;
+mod f_api;
 
 use axum::{extract::State, routing::get, Json, Router};
 use serde::Serialize;
@@ -25,8 +26,11 @@ async fn health(State(pool): State<SqlitePool>) -> Json<Health> {
 fn app(pool: SqlitePool, ref_pool: SqlitePool) -> Router {
     Router::new()
         .route("/api/health", get(health))
-        .with_state(pool)
-        .merge(e_api::router(e_api::EApiState { pool: ref_pool }))
+        .with_state(pool.clone())
+        .merge(e_api::router(e_api::EApiState {
+            pool: ref_pool.clone(),
+        }))
+        .merge(f_api::router(f_api::FApiState { pool, ref_pool }))
 }
 
 #[tokio::main]
