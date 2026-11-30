@@ -8,6 +8,7 @@ on:
       - 'Cargo.lock'
       - 'server/**'
       - 'build-reference/**'
+      - 'tests/contract/**'
       - '.github/workflows/rust.yml'
   pull_request:
     branches: [stronghold]
@@ -16,6 +17,7 @@ on:
       - 'Cargo.lock'
       - 'server/**'
       - 'build-reference/**'
+      - 'tests/contract/**'
       - '.github/workflows/rust.yml'
   workflow_dispatch:
 
@@ -42,6 +44,29 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
       - run: cargo generate-lockfile
+
+  contract-e-api:
+    needs: check
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: Swatinem/rust-cache@e9d7b9f1e587218970671bac74e5511ed9506e6a # v2
+      - run: cargo build --workspace
+      - name: build reference.db from seed data
+        run: ./target/debug/hanabira-build-reference --seed-dir backend/express --out /tmp/reference.db
+      - name: start server
+        run: |
+          HANABIRA_PORT=8911 HANABIRA_DATABASE_URL=sqlite:///tmp/hanabira-ci.db \
+            HANABIRA_REFERENCE_DB=/tmp/reference.db \
+            ./target/debug/hanabira-server & echo $! > /tmp/server.pid
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8911/api/health && exit 0; sleep 1; done
+          echo "server never became healthy"; exit 1
+      - name: run e-api contract fixtures
+        run: HANABIRA_BASE=http://127.0.0.1:8911 python3 tests/contract/verify.py -k e_
+      - name: stop server
+        if: always()
+        run: kill "$(cat /tmp/server.pid)" 2>/dev/null || true
 
   build-musl:
     needs: check
