@@ -1,2 +1,4 @@
 user_db/
 prod/user_db/
+/target
+hanabira.db
