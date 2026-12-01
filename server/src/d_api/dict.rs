@@ -191,6 +191,29 @@ fn percent_decode(s: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn legacy_is_kanji_string_compare() {
+        assert!(js_is_kanji("猫"));
+        assert!(js_is_kanji("厚い"));
+        assert!(!js_is_kanji("a"));
+        assert!(!js_is_kanji("々"));
+        assert!(!js_is_kanji("𠮷"));
+        assert!(!js_is_kanji(""));
+    }
+
+    #[test]
+    fn decode_uri_component() {
+        assert_eq!(percent_decode("%E7%8C%AB").as_deref(), Some("猫"));
+        assert_eq!(percent_decode("abc").as_deref(), Some("abc"));
+        assert!(percent_decode("%E7%8C").is_none());
+        assert!(percent_decode("%zz").is_none());
+    }
+}
+
 // ---------- /extract-kanji --------------------------------------------------
 
 #[derive(Deserialize)]
@@ -226,6 +249,21 @@ pub async fn simple_vocabulary(
     State(s): State<DApiState>,
     Path(expression): Path<String>,
 ) -> ApiResult {
+    // express already decoded the path param once; the handler calls
+    // decodeURIComponent() again (outside its try -> URIError -> express 500).
+    let expression = if expression.contains('%') {
+        match percent_decode(&expression) {
+            Some(d) => d,
+            None => {
+                return Err(err_status(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    json!("<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>Error</title>\n</head>\n<body>\n<pre>URIError: URI malformed</pre>\n</body>\n</html>"),
+                ));
+            }
+        }
+    } else {
+        expression
+    };
     // JS slice(0, -1) works on UTF-16 code units.
     let mut units: Vec<u16> = expression.encode_utf16().collect();
     loop {
@@ -296,8 +334,15 @@ fn radicals_wikipedia() -> &'static Map<String, Value> {
     })
 }
 
-fn is_kanji_char(c: char) -> bool {
-    ('\u{4e00}'..='\u{9faf}').contains(&c) || ('\u{3400}'..='\u{4dbf}').contains(&c)
+/// Legacy `isKanji(char)` compares whole JS strings lexicographically by
+/// UTF-16 code units: `(s >= "\u4e00" && s <= "\u9faf") || (s >= "\u3400"
+/// && s <= "\u4dbf")`. Multi-character strings such as "厚い" therefore pass
+/// when their first unit is in range and the rest sorts below the bound.
+fn js_is_kanji(s: &str) -> bool {
+    let u: Vec<u16> = s.encode_utf16().collect();
+    let between =
+        |lo: u16, hi: u16| u.as_slice() >= [lo].as_slice() && u.as_slice() <= [hi].as_slice();
+    between(0x4e00, 0x9faf) || between(0x3400, 0x4dbf)
 }
 
 pub async fn radical_info(State(_s): State<DApiState>, body: Json<Value>) -> ApiResult {
@@ -320,8 +365,7 @@ pub async fn radical_info(State(_s): State<DApiState>, body: Json<Value>) -> Api
         .iter()
         .map(|kanji| {
             let k = kanji.as_str().unwrap_or("");
-            let chars: Vec<char> = k.chars().collect();
-            if chars.len() != 1 || !is_kanji_char(chars[0]) {
+            if !js_is_kanji(k) {
                 return json!({ "kanji": kanji, "error": "Invalid kanji character" });
             }
             let Some(radicals) = krad.get(k).and_then(Value::as_array) else {

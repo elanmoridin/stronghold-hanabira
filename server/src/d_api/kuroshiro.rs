@@ -121,13 +121,28 @@ pub fn analyze(seg: &Segmenter, text: &str) -> Vec<KToken> {
     let mut out = vec![];
     for chunk in split_by_punctuation(text) {
         let mut worker = seg.new_worker();
-        let toks = match worker.segment(&chunk) {
+        // IPADIC char.def puts TAB/LF/VT in the SPACE class with ' '; kuromoji
+        // costs them like ' ', but lindera's lattice treats them differently
+        // (e.g. "\n三行目" -> 三|行 instead of kuromoji's 三行). All are one
+        // byte, so segment a ' '-substituted copy and take surfaces from the
+        // original by byte offset.
+        let subst: String = chunk
+            .chars()
+            .map(|c| {
+                if matches!(c, '\t' | '\n' | '\u{0b}') {
+                    ' '
+                } else {
+                    c
+                }
+            })
+            .collect();
+        let toks = match worker.segment(&subst) {
             Ok(t) => t,
             Err(_) => continue,
         };
         for mut t in toks {
             let details: Vec<String> = t.details().iter().map(|d| d.to_string()).collect();
-            let surface = t.surface.to_string();
+            let surface = chunk[t.byte_start..t.byte_end].to_string();
             // kuromoji: KNOWN tokens get reading (features[8]) / pronunciation
             // (features[9]); UNKNOWN tokens get neither (formatUnknownEntry).
             // lindera fills unknown/missing fields with "*" -> undefined.
@@ -506,8 +521,10 @@ pub fn convert(seg: &Segmenter, text: &str, to: To, mode: ConvMode) -> Result<St
                 }
             }
             _ => {
-                for &u in &surf_u {
-                    let s = from_utf16(&[u]);
+                // per UTF-16 unit in JS; the halves of a surrogate pair are
+                // concatenated back together, so per-char is equivalent.
+                for ch in t.surface.chars() {
+                    let s = ch.to_string();
                     notations.push(Notation {
                         basic: s.clone(),
                         ntype: 3,
