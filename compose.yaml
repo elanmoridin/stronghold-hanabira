@@ -1,0 +1,27 @@
+# hanabira — single-container quick start.
+#   mkdir -p data && sudo chown 65532:65532 data   # container runs as uid 65532
+#   docker compose up -d   ->  http://localhost:8888
+# See docs/self-hosting.md.
+services:
+  hanabira:
+    # Pin a release tag (e.g. ghcr.io/elanmoridin/hanabira:1.2.3) for
+    # reproducible upgrades; :latest tracks the newest stable release.
+    image: ghcr.io/elanmoridin/hanabira:latest
+    restart: unless-stopped
+    ports:
+      - "8888:8080"
+    volumes:
+      # hanabira.db (user data) + optional audio/ (read by /audio/* and
+      # /d-api/v1/audio/*). Back up by copying this directory.
+      - ./data:/data
+    env_file:
+      - path: .env
+        required: false
+    # Optional settings (or put them in .env, see .env.example):
+    # environment:
+    #   HANABIRA_PASSWORD: ""              # set to require HTTP Basic auth (any username)
+    #   HANABIRA_OPENAI_API_KEY: ""        # enables the AI endpoints (d-api)
+    #   HANABIRA_OPENAI_BASE_URL: ""       # OpenAI-compatible endpoint, default https://api.openai.com/v1
+    #   HANABIRA_OPENAI_MODEL_BASIC: ""    # default gpt-4o-mini
+    #   HANABIRA_OPENAI_MODEL_ADVANCED: "" # default gpt-4o
+    #   HANABIRA_DEEPL_API_KEY: ""         # enables /d-api/v1/deepl-translate

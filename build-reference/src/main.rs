@@ -498,7 +498,10 @@ fn main() -> Result<()> {
     )?;
     tx.commit()?;
 
-    db.execute_batch("PRAGMA wal_checkpoint(TRUNCATE); ANALYZE;")?;
+    // Leave the artifact in rollback-journal mode: a WAL-mode db needs a
+    // writable directory for -shm even when opened read-only, which fails in
+    // the image (root-owned /app, nonroot server).
+    db.execute_batch("PRAGMA wal_checkpoint(TRUNCATE); ANALYZE; PRAGMA journal_mode = DELETE;")?;
 
     println!("reference.db built at {}", cli.out.display());
     for (name, s) in &report {

@@ -1,0 +1,137 @@
+name: image
+
+on:
+  push:
+    branches: [stronghold, 'p4/**']
+    paths:
+      - 'Dockerfile'
+      - '.dockerignore'
+      - 'server/**'
+      - 'build-reference/**'
+      - 'frontend-next/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'scripts/fetch-dictdata.sh'
+      - 'tests/contract/**'
+      - 'compose.yaml'
+      - '.github/workflows/image.yml'
+  pull_request:
+    branches: [stronghold]
+    paths:
+      - 'Dockerfile'
+      - '.dockerignore'
+      - 'server/**'
+      - 'build-reference/**'
+      - 'frontend-next/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'scripts/fetch-dictdata.sh'
+      - 'tests/contract/**'
+      - 'compose.yaml'
+      - '.github/workflows/image.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: image-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image-smoke:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: build linux/amd64
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: hanabira:ci
+          cache-from: type=gha,scope=hanabira-amd64
+          cache-to: type=gha,mode=max,scope=hanabira-amd64
+      - name: image size
+        run: docker image ls hanabira:ci
+      - name: prepare /data (uid 65532) + fake audio
+        run: |
+          mkdir -p "$RUNNER_TEMP/data/audio/japanese/kana" "$RUNNER_TEMP/data/audio/jitendex_audio"
+          head -c 5000 /dev/urandom > "$RUNNER_TEMP/data/audio/japanese/kana/test.mp3"
+          head -c 3000 /dev/urandom > "$RUNNER_TEMP/data/audio/jitendex_audio/v_test.mp3"
+          sudo chown -R 65532:65532 "$RUNNER_TEMP/data"
+      - name: start container
+        run: docker run -d --name hanabira -p 8080:8080 -v "$RUNNER_TEMP/data:/data" hanabira:ci
+      - name: wait for healthy (proves the healthcheck subcommand)
+        run: |
+          for i in $(seq 1 60); do
+            s=$(docker inspect -f '{{.State.Health.Status}}' hanabira)
+            echo "health=$s"
+            [ "$s" = healthy ] && exit 0
+            [ "$(docker inspect -f '{{.State.Running}}' hanabira)" = true ] || break
+            sleep 3
+          done
+          docker logs hanabira; exit 1
+      - name: static UI, audio, d-api audio
+        run: |
+          set -eu
+          B=http://127.0.0.1:8080
+          code() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
+          expect() { want=$1; shift; got=$(code "$@"); echo "$got $*"; [ "$got" = "$want" ]; }
+          expect 200 "$B/"
+          curl -sI "$B/" | grep -qi '^content-type: text/html'
+          # real exported page via the .html fallback (raw unicode slug)
+          expect 200 "$B/grammarpoint/$(python3 -c 'import urllib.parse; print(urllib.parse.quote("A あるいは B (A aruiwa B)"))')"
+          expect 200 "$B/about"
+          expect 404 "$B/definitely-not-a-page"
+          curl -s "$B/definitely-not-a-page" | grep -qi '<html'
+          expect 404 "$B/e-api/v1/definitely-not-a-route"
+          expect 200 "$B/audio/japanese/kana/test.mp3"
+          expect 206 -H 'Range: bytes=0-99' "$B/audio/japanese/kana/test.mp3"
+          expect 404 "$B/audio/japanese/kana/missing.mp3"
+          expect 200 "$B/d-api/v1/audio/v_test.mp3"
+          docker exec hanabira /app/hanabira-server --version || true
+          test -s "$RUNNER_TEMP/data/hanabira.db" || sudo test -s "$RUNNER_TEMP/data/hanabira.db"
+      - name: e-api contract fixtures
+        run: HANABIRA_BASE=http://127.0.0.1:8080 python3 tests/contract/verify.py -k e_
+      - name: f-api contract fixtures
+        run: HANABIRA_BASE=http://127.0.0.1:8080 python3 tests/contract/verify.py -k f_
+      - name: d-api contract fixtures + furigana corpus
+        run: HANABIRA_BASE=http://127.0.0.1:8080 python3 tests/contract/verify.py -k d_
+      - name: password mode
+        run: |
+          set -eu
+          docker rm -f hanabira
+          docker run -d --name hanabira -p 8080:8080 -e HANABIRA_PASSWORD=ci-secret \
+            -v "$RUNNER_TEMP/data:/data" hanabira:ci
+          B=http://127.0.0.1:8080
+          for i in $(seq 1 60); do curl -sf "$B/api/health" >/dev/null && break; sleep 1; done
+          code() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
+          [ "$(code "$B/")" = 401 ]
+          curl -sI "$B/" | grep -qi '^www-authenticate: Basic realm="hanabira"'
+          [ "$(code -u x:wrong "$B/")" = 401 ]
+          [ "$(code -u x:ci-secret "$B/")" = 200 ]
+          [ "$(code "$B/api/health")" = 200 ]
+          echo "password gate ok"
+      - name: logs
+        if: always()
+        run: docker logs hanabira 2>&1 | tail -n 50 || true
+
+  image-arm64-build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # QEMU only runs the COPY-only runtime stage; rustc/node run natively.
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: build linux/arm64 (no push)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/arm64
+          push: false
+          tags: hanabira:ci-arm64
+          cache-from: type=gha,scope=hanabira-arm64
+          cache-to: type=gha,mode=max,scope=hanabira-arm64
