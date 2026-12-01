@@ -35,8 +35,12 @@ def call(method, path, body):
         return status, raw.decode("utf-8", "replace")[:2000]
 
 ACCEPTED = {"corpus": {}, "fixtures": {}}
+# HANABIRA_CONTRACT_TARGET=legacy: checking the upstream images themselves
+# (ci.yml "contract" job). The recordings ARE their output, so corrections and
+# the self-reading invariant (which legacy violates, e.g. #375) don't apply.
+LEGACY = os.environ.get("HANABIRA_CONTRACT_TARGET") == "legacy"
 CORRECTIONS = {}
-if (HERE / "corpus-corrections.json").exists():
+if not LEGACY and (HERE / "corpus-corrections.json").exists():
     CORRECTIONS = json.loads((HERE / "corpus-corrections.json").read_text())
 # Invariant: a furigana ruby whose reading is its own kanji base (<rt>試</rt>)
 # means "no reading found" leaked through. Never acceptable.
@@ -78,7 +82,7 @@ if corpus.exists() and (ONLY is None or "d_" in ONLY):
         _, ca = call("POST", "/d-api/v1/convert/all", {"text": rec["text"]})
         _, ps = call("POST", "/d-api/v1/parse-split", {"text": rec["text"], "mode": "book"})
         want_ca = CORRECTIONS.get(str(rec["id"]), {}).get("convert_all", rec["convert_all"])
-        if isinstance(ca, dict) and SELF_RUBY.search(ca.get("furigana", "")):
+        if not LEGACY and isinstance(ca, dict) and SELF_RUBY.search(ca.get("furigana", "")):
             cfail += 1
             print(f"FAIL corpus #{rec['id']} unread kanji in furigana: {rec['text']}")
             continue
