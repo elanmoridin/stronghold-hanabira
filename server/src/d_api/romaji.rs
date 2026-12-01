@@ -165,15 +165,15 @@ mod tests {
 
     #[test]
     fn hepburn_basics() {
-        assert_eq!(to_raw_romaji_hepburn("キョウハ"), "kyōwa");
+        assert_eq!(to_raw_romaji_hepburn("キョウハ"), "kyouha");
         assert_eq!(to_raw_romaji_hepburn("ジェリー"), "jerī");
         assert_eq!(to_raw_romaji_hepburn("ルイージ"), "ruīji");
         assert_eq!(to_raw_romaji_hepburn("っ"), "tsu");
-        assert_eq!(to_raw_romaji_hepburn("ガッコウ"), "gakkō");
+        assert_eq!(to_raw_romaji_hepburn("ガッコウ"), "gakkou");
         assert_eq!(to_raw_romaji_hepburn("ンッン"), "nnn");
         assert_eq!(to_raw_romaji_hepburn("。、"), ".,");
         assert_eq!(to_raw_romaji_hepburn("１２３"), "123");
-        assert_eq!(to_raw_romaji_hepburn("シンヨウ"), "shin'yō");
+        assert_eq!(to_raw_romaji_hepburn("シンヨウ"), "shin'you");
         assert_eq!(to_raw_romaji_hepburn("チェ"), "che");
         assert_eq!(to_raw_romaji_hepburn("トゥ"), "tu");
         assert_eq!(to_raw_romaji_hepburn("マッチ"), "matchi");
@@ -184,8 +184,8 @@ mod tests {
         assert_eq!(to_raw_hiragana("キョウ"), "きょう");
         assert_eq!(to_raw_katakana("きょう"), "キョウ");
         assert_eq!(to_raw_hiragana("a1。"), "a1。");
-        // ヶ (0x30f6) is in range, ー (0x30fc) is not
-        assert_eq!(to_raw_hiragana("ヶ"), "ヶ".replace('ヶ', "が"));
+        // expectations verified against kuroshiro lib/util.js under node
+        assert_eq!(to_raw_hiragana("ヶ"), "ゖ");
         assert_eq!(to_raw_hiragana("ー"), "ー");
     }
 }

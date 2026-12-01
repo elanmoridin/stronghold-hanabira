@@ -560,6 +560,58 @@ pub fn convert(seg: &Segmenter, text: &str, to: To, mode: ConvMode) -> Result<St
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    fn ipa() -> Segmenter {
+        let dict = lindera::dictionary::load_dictionary("embedded://ipadic").unwrap();
+        Segmenter::new(lindera::mode::Mode::Normal, dict, None).keep_whitespace(true)
+    }
+
+    #[test]
+    fn okurigana_and_furigana_notation() {
+        let seg = ipa();
+        assert_eq!(
+            convert(&seg, "食べる", To::Hiragana, ConvMode::Okurigana).unwrap(),
+            "食(た)べる"
+        );
+        assert_eq!(
+            convert(&seg, "日本語", To::Hiragana, ConvMode::Furigana).unwrap(),
+            "<ruby>日本語<rp>(</rp><rt>にほんご</rt><rp>)</rp></ruby>"
+        );
+        // astral chars pass through whole (legacy: no U+FFFD)
+        assert_eq!(
+            convert(&seg, "😀", To::Hiragana, ConvMode::Okurigana).unwrap(),
+            "😀"
+        );
+    }
+
+    #[test]
+    fn normal_mode_targets() {
+        let seg = ipa();
+        assert_eq!(
+            convert(&seg, "学校", To::Hiragana, ConvMode::Normal).unwrap(),
+            "がっこう"
+        );
+        assert_eq!(
+            convert(&seg, "学校", To::Katakana, ConvMode::Normal).unwrap(),
+            "ガッコウ"
+        );
+        assert_eq!(
+            convert(&seg, "学校", To::Romaji, ConvMode::Normal).unwrap(),
+            "gakkō" // from the pronunciation ガッコー
+        );
+    }
+
+    #[test]
+    fn newline_tokenized_like_kuromoji_space() {
+        // kuromoji: "\n三行目" -> 三行(ミユキ) as after ' '
+        let seg = ipa();
+        assert_eq!(
+            convert(&seg, "\n三行目", To::Hiragana, ConvMode::Normal).unwrap(),
+            "\nみゆきめ"
+        );
+    }
+
     #[test]
     fn split_punct() {
         assert_eq!(
