@@ -130,12 +130,13 @@ pub fn analyze(seg: &Segmenter, text: &str) -> Vec<KToken> {
             let surface = t.surface.to_string();
             // kuromoji: KNOWN tokens get reading (features[8]) / pronunciation
             // (features[9]); UNKNOWN tokens get neither (formatUnknownEntry).
-            let known = details.len() > 7;
+            // lindera fills unknown/missing fields with "*" -> undefined.
+            let field = |k: usize| details.get(k).filter(|v| v.as_str() != "*").cloned();
             out.push(KToken {
                 surface,
                 pos: details.first().cloned().unwrap_or_default(),
-                reading: if known { details.get(7).cloned() } else { None },
-                pronunciation: if known { details.get(8).cloned() } else { None },
+                reading: field(7),
+                pronunciation: field(8),
             });
         }
     }
