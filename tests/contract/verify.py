@@ -6,7 +6,8 @@ Exit 0 = all fixtures match (status + body, Mongo _id/__v stripped).
 Known, human-approved differences are listed in accepted-diffs.json; they
 are reported as "accepted" and do not fail the run.
 """
-import json, os, pathlib, sys, urllib.error, urllib.request
+import json
+import re, os, pathlib, sys, urllib.error, urllib.request
 
 HERE = pathlib.Path(__file__).parent
 BASE = os.environ.get("HANABIRA_BASE", "http://localhost:8888").rstrip("/")
@@ -34,6 +35,12 @@ def call(method, path, body):
         return status, raw.decode("utf-8", "replace")[:2000]
 
 ACCEPTED = {"corpus": {}, "fixtures": {}}
+CORRECTIONS = {}
+if (HERE / "corpus-corrections.json").exists():
+    CORRECTIONS = json.loads((HERE / "corpus-corrections.json").read_text())
+# Invariant: a furigana ruby whose reading is its own kanji base (<rt>試</rt>)
+# means "no reading found" leaked through. Never acceptable.
+SELF_RUBY = re.compile(r"<ruby>([^<]+)<rp>\(</rp><rt>\1</rt>")
 if (HERE / "accepted-diffs.json").exists():
     ACCEPTED.update(json.loads((HERE / "accepted-diffs.json").read_text()))
 
@@ -70,7 +77,12 @@ if corpus.exists() and (ONLY is None or "d_" in ONLY):
         ctotal += 1
         _, ca = call("POST", "/d-api/v1/convert/all", {"text": rec["text"]})
         _, ps = call("POST", "/d-api/v1/parse-split", {"text": rec["text"], "mode": "book"})
-        if ca != rec["convert_all"] or ps != rec["parse_split_book"]:
+        want_ca = CORRECTIONS.get(str(rec["id"]), {}).get("convert_all", rec["convert_all"])
+        if isinstance(ca, dict) and SELF_RUBY.search(ca.get("furigana", "")):
+            cfail += 1
+            print(f"FAIL corpus #{rec['id']} unread kanji in furigana: {rec['text']}")
+            continue
+        if ca != want_ca or ps != rec["parse_split_book"]:
             reason = ACCEPTED["corpus"].get(str(rec["id"]))
             if reason:
                 caccepted += 1

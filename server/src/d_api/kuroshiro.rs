@@ -158,6 +158,41 @@ pub fn analyze(seg: &Segmenter, text: &str) -> Vec<KToken> {
     out
 }
 
+/// Intentional divergence from legacy (stronghold): IPADIC sometimes groups
+/// kanji into a token it has no reading for (e.g. 試着), and kuroshiro then
+/// "reads" the kanji as itself (<rt>試着</rt>, romaji "試着shita…"). Legacy
+/// kuromoji was wrong on the same input too (試 unread). For such tokens, ask
+/// JUMANDIC: if every sub-token of the surface is a known word with a
+/// reading, use the concatenated reading. Otherwise leave the token as is.
+pub fn fill_unknown_kanji_readings(tokens: &mut [KToken], juman: &Segmenter) {
+    for t in tokens.iter_mut() {
+        if t.reading.as_deref().is_some_and(|r| !r.is_empty()) || !has_kanji(&t.surface) {
+            continue;
+        }
+        let mut worker = juman.new_worker();
+        let Ok(subs) = worker.segment(&t.surface) else {
+            continue;
+        };
+        let mut reading = String::new();
+        let mut ok = !subs.is_empty();
+        for mut st in subs {
+            let r = st.details().get(5).map(|d| d.to_string());
+            match r {
+                Some(r) if !st.word_id.is_unknown() && r != "*" && !r.is_empty() => {
+                    reading.push_str(&r)
+                }
+                _ => {
+                    ok = false;
+                    break;
+                }
+            }
+        }
+        if ok {
+            t.reading = Some(to_raw_katakana(&reading));
+        }
+    }
+}
+
 /// kuroshiro util.js patchTokens, verbatim.
 pub fn patch_tokens(tokens: &mut Vec<KToken>) {
     // patch for token structure
@@ -354,6 +389,7 @@ fn get_str_type(surface_u: &[u16]) -> u8 {
 /// Full convert(). Errors mirror kuroshiro throwing (endpoint returns 500).
 pub fn convert(seg: &Segmenter, text: &str, to: To, mode: ConvMode) -> Result<String, String> {
     let mut tokens = analyze(seg, text);
+    fill_unknown_kanji_readings(&mut tokens, &super::tokenizers().juman);
     patch_tokens(&mut tokens);
 
     if mode == ConvMode::Normal {
@@ -584,6 +620,26 @@ mod tests {
         assert_eq!(
             convert(&seg, "😀", To::Hiragana, ConvMode::Okurigana).unwrap(),
             "😀"
+        );
+    }
+
+    #[test]
+    fn unknown_kanji_token_gets_jumandic_reading() {
+        // corpus #375: IPADIC groups 試着 with no reading
+        let seg = ipa();
+        let f = convert(&seg, "試着した", To::Hiragana, ConvMode::Furigana).unwrap();
+        assert!(f.contains("<rt>しちゃく</rt>"), "{f}");
+        assert_eq!(
+            convert(&seg, "試着した", To::Hiragana, ConvMode::Normal).unwrap(),
+            "しちゃくした"
+        );
+        assert!(convert(&seg, "試着", To::Romaji, ConvMode::Normal)
+            .unwrap()
+            .starts_with("shichaku"));
+        // unknown to both dictionaries: unchanged legacy fallback
+        assert_eq!(
+            convert(&seg, "娃", To::Hiragana, ConvMode::Normal).unwrap(),
+            "娃"
         );
     }
 
