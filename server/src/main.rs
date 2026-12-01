@@ -122,7 +122,9 @@ async fn serve() -> anyhow::Result<()> {
         .connect_with(
             sqlx::sqlite::SqliteConnectOptions::new()
                 .filename(&config.reference_db)
-                .read_only(true),
+                .read_only(true)
+                // never changes at runtime; skips locking and -shm/-journal files
+                .immutable(true),
         )
         .await?;
     tracing::info!(path = %config.reference_db, "reference.db open (read-only)");
