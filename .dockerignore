@@ -1,0 +1,25 @@
+# Build junk and local state; the image builds everything from source.
+.git
+**/.git
+target/
+**/target/
+**/node_modules
+frontend-next/out
+frontend-next/.next
+frontend-next/tsconfig.tsbuildinfo
+**/*.db
+**/*.db-*
+**/user_db
+**/prod
+backend/**/data
+backend/**/db_data
+**/__pycache__
+**/.venv
+**/.env
+**/.env.*
+!.env.example
+.github/
+docs/
+tests/
+tools/
+CICD/
