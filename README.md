@@ -3,7 +3,7 @@
 
 [**Hanabira.org**](https://hanabira.org)
  is a free and (mostly) open-source Japanese learning platform designed to help you prepare for JLPT N5-N1. Our platform offers various tools to enhance your Japanese language learning experience, from text parsing and grammar explanations to YouTube immersion and kanji mnemonics. Can be easily Self-Hosted. Is in very early Alpha stage, full of bugs. 
-Korean content to be added soon(ish). Tech stack is: NextJS 14, Tailwind CSS, shadcn, MongoDB, Express, Flask, Docker. 
+Korean content to be added soon(ish). Tech stack (this fork): Next.js static export, Tailwind CSS, shadcn, Rust (axum, sqlx/SQLite, lindera), Docker. 
 MIT License for hanabira.org code. Code is provided "as is" without any warranty. Use at your own risk.
 Creative Commons License for in house created hanabira.org content. 
 We also use content from other sources under Creative Commons License, links to sources are listed below.
@@ -49,48 +49,26 @@ In house content can be found here:
 
 ## Self-Hosting
 
-Hanabira (https://hanabira.org/) can be easily run locally or on your server/laptop just with 3 commands. To get started quickly, you can run Hanabira public Docker images.
-Images/containers are big (several GB each), unoptimized and run under root user. Use at your own risk.
+> This is the **stronghold-hanabira** fork: one small container (Rust server +
+> static UI + SQLite), linux/amd64 and linux/arm64, no telemetry.
 
-1. **Quick Start**
-
-Use clean VirtualBox Linux Ubuntu based VM machine.
-
-Start pre-made public hanabira containers. 
 ```bash
-git clone https://github.com/tristcoil/hanabira.org.git 
-cd hanabira.org 
-docker-compose up
+curl -O https://raw.githubusercontent.com/elanmoridin/stronghold-hanabira/stronghold/compose.yaml
+mkdir -p data && sudo chown 65532:65532 data
+docker compose up -d   # open http://localhost:8888
 ```
 
-Hanabira will be then accessible locally on:
-http://localhost:8888/
+Full guide (environment variables, `/data` layout, audio, backup and upgrade,
+optional password, healthcheck): [docs/self-hosting.md](docs/self-hosting.md).
 
-If you cannot reach the website locally, we recommend to check if all containers are running and to clear browser cache.
-Sometimes new release will have breaking change in database (during early development), in such case delete `user_data` directory in the same directory where `docker-compose.yml` file is located.
+- **Backup:** copy `./data` (stop the container first for a clean SQLite copy).
+- **Upgrade:** bump the image tag in `compose.yaml` (or `docker compose pull`),
+  then `docker compose up -d`. Migrations run at startup.
+- **Privacy:** no analytics or tracking. The image build fails if a Google
+  Analytics/Tag Manager script reappears. Outbound requests happen only for
+  features you configure (OpenAI-compatible API, DeepL, YouTube transcripts).
 
-Optional: Check docker-compose.yml file for path to configs where you can insert your DEEPL, OpenAI and Google analytics API keys and tracking codes.
-
-
-
-Self hosted Hanabira in Virtual Box VM:
-![Hanabira Self Hosted in Virtual Box VM](frontend-next/public/img/screenshots/hanabira_vm.png) 
-
-
-Build (and run) containers yourself locally:
-```bash
-git clone https://github.com/tristcoil/hanabira.org.git 
-cd hanabira.org 
-docker-compose build
-docker-compose up
-```
-These will miss audio files though, since audio is not part of the repo.
-
-
-
-
-
-Note: Hanabira project has main upstream private repo, the public one contains only individual releases (not day-to-day dev progress).
+Third-party data and licenses: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Contact
 For more information, visit [Hanabira.org](https://www.hanabira.org).

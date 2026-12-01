@@ -89,10 +89,11 @@ FROM ${RUNTIME_IMAGE}
 LABEL org.opencontainers.image.title="hanabira" \
       org.opencontainers.image.description="hanabira.org Japanese/Korean learning app — single self-hosted container" \
       org.opencontainers.image.source="https://github.com/elanmoridin/stronghold-hanabira" \
-      org.opencontainers.image.licenses="MIT"
+      org.opencontainers.image.licenses="MIT AND CC-BY-SA-4.0"
 COPY --from=rust /out/hanabira-server /app/hanabira-server
 COPY --from=rust /out/reference.db /app/reference.db
 COPY --from=ui /src/frontend-next/out/ /app/static/
+COPY LICENSE THIRD_PARTY_NOTICES.md /app/
 COPY --from=rust --chown=65532:65532 /out/data/ /data/
 ENV HANABIRA_HOST=0.0.0.0 \
     HANABIRA_PORT=8080 \
