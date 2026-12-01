@@ -33,6 +33,11 @@ jobs:
             type=semver,pattern={{major}}.{{minor}}
             type=sha,format=long
             type=raw,value=latest,enable=${{ !contains(github.ref_name, '-') }}
+          # metadata-action labels override the Dockerfile's; repo license is
+          # only MIT, but the image also ships CC BY-SA dictionary data.
+          labels: |
+            org.opencontainers.image.licenses=MIT AND CC-BY-SA-4.0
+            org.opencontainers.image.description=hanabira Japanese/Korean learning app, single self-hosted container
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
