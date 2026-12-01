@@ -3,6 +3,8 @@
 
 Usage: HANABIRA_BASE=http://host:port python3 tests/contract/verify.py [-v]
 Exit 0 = all fixtures match (status + body, Mongo _id/__v stripped).
+Known, human-approved differences are listed in accepted-diffs.json; they
+are reported as "accepted" and do not fail the run.
 """
 import json, os, pathlib, sys, urllib.error, urllib.request
 
@@ -31,8 +33,13 @@ def call(method, path, body):
     except Exception:
         return status, raw.decode("utf-8", "replace")[:2000]
 
+ACCEPTED = {"corpus": {}, "fixtures": {}}
+if (HERE / "accepted-diffs.json").exists():
+    ACCEPTED.update(json.loads((HERE / "accepted-diffs.json").read_text()))
+
 fail = 0
 run = 0
+accepted = 0
 ONLY = None
 if "-k" in sys.argv:
     ONLY = sys.argv[sys.argv.index("-k") + 1]
@@ -45,7 +52,10 @@ for f in fixtures:
     rq, rs = rec["request"], rec["response"]
     status, body = call(rq["method"], rq["path"], rq["body"])
     ok = status == rs["status"] and body == rs["body"]
-    if not ok:
+    if not ok and rec["name"] in ACCEPTED["fixtures"]:
+        accepted += 1
+        print(f"ACCEPTED {rec['name']}: {ACCEPTED['fixtures'][rec['name']]}")
+    elif not ok:
         fail += 1
         print(f"FAIL {rec['name']}: status {status} (want {rs['status']})"
               + ("" if body == rs["body"] else ", body differs"))
@@ -53,7 +63,7 @@ for f in fixtures:
         print(f"ok   {rec['name']}")
 
 corpus = HERE / "furigana-corpus.jsonl"
-cfail = ctotal = 0
+cfail = ctotal = caccepted = 0
 if corpus.exists() and (ONLY is None or "d_" in ONLY):
     for line in corpus.read_text().splitlines():
         rec = json.loads(line)
@@ -61,9 +71,17 @@ if corpus.exists() and (ONLY is None or "d_" in ONLY):
         _, ca = call("POST", "/d-api/v1/convert/all", {"text": rec["text"]})
         _, ps = call("POST", "/d-api/v1/parse-split", {"text": rec["text"], "mode": "book"})
         if ca != rec["convert_all"] or ps != rec["parse_split_book"]:
+            reason = ACCEPTED["corpus"].get(str(rec["id"]))
+            if reason:
+                caccepted += 1
+                print(f"ACCEPTED corpus #{rec['id']}: {reason}")
+                continue
             cfail += 1
             if cfail <= 10:
                 print(f"FAIL corpus #{rec['id']} {rec['text']}")
 
-print(f"fixtures: {run - fail}/{run} match; corpus: {ctotal - cfail}/{ctotal} match")
+print(f"fixtures: {run - fail - accepted}/{run} match"
+      + (f" + {accepted} accepted" if accepted else "")
+      + f"; corpus: {ctotal - cfail - caccepted}/{ctotal} match"
+      + (f" + {caccepted} accepted" if caccepted else ""))
 sys.exit(1 if (fail or cfail) else 0)

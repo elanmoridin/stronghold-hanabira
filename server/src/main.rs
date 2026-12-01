@@ -1,4 +1,5 @@
 mod config;
+mod d_api;
 mod e_api;
 mod f_api;
 
@@ -24,12 +25,21 @@ async fn health(State(pool): State<SqlitePool>) -> Json<Health> {
 }
 
 fn app(pool: SqlitePool, ref_pool: SqlitePool) -> Router {
+    app_with(pool, ref_pool, d_api::AiConfig::from_env())
+}
+
+fn app_with(pool: SqlitePool, ref_pool: SqlitePool, ai: d_api::AiConfig) -> Router {
     Router::new()
         .route("/api/health", get(health))
         .with_state(pool.clone())
         .merge(e_api::router(e_api::EApiState {
             pool: ref_pool.clone(),
         }))
+        .merge(d_api::router(d_api::DApiState::new(
+            pool.clone(),
+            ref_pool.clone(),
+            ai,
+        )))
         .merge(f_api::router(f_api::FApiState { pool, ref_pool }))
 }
 
@@ -68,6 +78,11 @@ async fn main() -> anyhow::Result<()> {
         )
         .await?;
     tracing::info!(path = %config.reference_db, "reference.db open (read-only)");
+
+    // Load both embedded tokenizer dictionaries before accepting requests.
+    let t0 = std::time::Instant::now();
+    tokio::task::spawn_blocking(d_api::tokenizers).await?;
+    tracing::info!(ms = t0.elapsed().as_millis() as u64, "tokenizers loaded");
 
     let listener = tokio::net::TcpListener::bind(config.listen_addr()).await?;
     tracing::info!(addr = %config.listen_addr(), "listening");

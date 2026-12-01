@@ -53,8 +53,13 @@ jobs:
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
       - uses: Swatinem/rust-cache@e9d7b9f1e587218970671bac74e5511ed9506e6a # v2
       - run: cargo build --workspace
+      - name: fetch pinned dictionary data
+        run: scripts/fetch-dictdata.sh /tmp/dictdata
       - name: build reference.db from seed data
-        run: ./target/debug/hanabira-build-reference --seed-dir backend/express --out /tmp/reference.db
+        run: |
+          ./target/debug/hanabira-build-reference --seed-dir backend/express --out /tmp/reference.db \
+            --jmdict-zip /tmp/dictdata/JMdict_english-2024-05-12.zip \
+            --kanjidic-gz /tmp/dictdata/kanjidic2-2024-120.xml.gz
       - name: start server
         run: |
           HANABIRA_PORT=8911 HANABIRA_DATABASE_URL=sqlite:///tmp/hanabira-ci.db \
@@ -66,6 +71,8 @@ jobs:
         run: HANABIRA_BASE=http://127.0.0.1:8911 python3 tests/contract/verify.py -k e_
       - name: run f-api contract fixtures
         run: HANABIRA_BASE=http://127.0.0.1:8911 python3 tests/contract/verify.py -k f_
+      - name: run d-api contract fixtures + furigana corpus
+        run: HANABIRA_BASE=http://127.0.0.1:8911 python3 tests/contract/verify.py -k d_
       - name: stop server
         if: always()
         run: kill "$(cat /tmp/server.pid)" 2>/dev/null || true

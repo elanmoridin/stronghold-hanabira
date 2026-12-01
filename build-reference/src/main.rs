@@ -14,6 +14,8 @@
 //! - Word<->sentence links are NOT materialized: legacy linked
 //!   sentence.key == word.vocabulary_original, and the API can join on that.
 
+mod dict;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -39,6 +41,14 @@ struct Cli {
     /// Output path for reference.db (overwritten if it exists)
     #[arg(long)]
     out: PathBuf,
+
+    /// Optional JMdict (yomitan term banks) zip; builds the jmdict table
+    #[arg(long)]
+    jmdict_zip: Option<PathBuf>,
+
+    /// Optional kanjidic2.xml.gz; builds the kanjidic table
+    #[arg(long)]
+    kanjidic_gz: Option<PathBuf>,
 }
 
 #[derive(Default)]
@@ -469,6 +479,17 @@ fn main() -> Result<()> {
         ("kana", load_kana(&tx, seed)?),
     ];
     populate_fts(&tx)?;
+
+    let mut report = report;
+    if cli.jmdict_zip.is_some() || cli.kanjidic_gz.is_some() {
+        dict::create_schema(&tx)?;
+        if let Some(zip) = &cli.jmdict_zip {
+            report.push(("jmdict", dict::load_jmdict(&tx, zip)?));
+        }
+        if let Some(gz) = &cli.kanjidic_gz {
+            report.push(("kanjidic", dict::load_kanjidic(&tx, gz)?));
+        }
+    }
 
     let built_at = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
     tx.execute(

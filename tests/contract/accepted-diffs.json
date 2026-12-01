@@ -1,0 +1,15 @@
+{
+  "_comment": "Knowingly accepted differences vs the legacy recordings. verify.py reports these as 'accepted' instead of failing. Every entry needs a reason and human approval.",
+  "corpus": {
+    "375": "試着した上で…: lindera's IPADIC build knows 試着 as one word, kuromoji 0.1.2 splits it 試+着; only the kuroshiro convert/* readings differ. Approved by the user (Phase 4 brief)."
+  },
+  "fixtures": {},
+  "live": {
+    "_comment": "Differences found by diff_live.py vs the running legacy service. Not applied automatically (diff_live.py prints every mismatch); recorded here as the human decision. Approved by the user 2026-12-01.",
+    "extract-kanji-long-uri": "~4800-char GET /extract-kanji: legacy nginx returns 414 Request-URI Too Large, ours returns 200. Proxy limit, not app behavior.",
+    "simple-vocabulary-empty": "GET /simple-vocabulary/ (empty expression): both 404; legacy body is the express 'Cannot GET' HTML page, ours is empty.",
+    "radical-info-astral": "radical-info string with astral chars (e.g. 𠮷): legacy .split('') yields two lone surrogates each 'Invalid kanji character'; ours reports one entry. Lone surrogates are not valid UTF-8 JSON.",
+    "json-key-order": "serde_json emits object keys alphabetically; legacy keeps insertion order. Values identical; contract tests compare parsed JSON.",
+    "kanji-single-meaning": "GET /kanji/娃 etc.: legacy 500 'meaning.filter is not a function'; ours returns the formatted kanji. Intentional fix."
+  }
+}
