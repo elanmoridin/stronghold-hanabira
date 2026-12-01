@@ -1,8 +1,6 @@
 {
   "_comment": "Knowingly accepted differences vs the legacy recordings. verify.py reports these as 'accepted' instead of failing. Every entry needs a reason and human approval.",
-  "corpus": {
-    "375": "試着した上で…: lindera's IPADIC build knows 試着 as one word, kuromoji 0.1.2 splits it 試+着; only the kuroshiro convert/* readings differ. Approved by the user (Phase 4 brief)."
-  },
+  "corpus": {},
   "fixtures": {},
   "live": {
     "_comment": "Differences found by diff_live.py vs the running legacy service. Not applied automatically (diff_live.py prints every mismatch); recorded here as the human decision. Approved by the user 2026-12-01.",

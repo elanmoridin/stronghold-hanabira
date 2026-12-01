@@ -1,0 +1,14 @@
+{
+  "_comment": "Corpus records whose legacy convert_all output was wrong. verify.py checks these against the corrected value instead of the legacy recording. Each entry is an intentional, user-approved fix.",
+  "375": {
+    "why": "試着 = しちゃく. Legacy kuromoji split 試+着 and left 試 unread; IPADIC (lindera) groups 試着 with no reading. Fixed by JUMANDIC fallback for reading-less kanji tokens (kuroshiro::fill_unknown_kanji_readings).",
+    "convert_all": {
+      "furigana": "<ruby>試着<rp>(</rp><rt>しちゃく</rt><rp>)</rp></ruby>した<ruby>上<rp>(</rp><rt>うえ</rt><rp>)</rp></ruby>で、この<ruby>服<rp>(</rp><rt>ふく</rt><rp>)</rp></ruby>を<ruby>買<rp>(</rp><rt>か</rt><rp>)</rp></ruby>うかどうか<ruby>考<rp>(</rp><rt>かんが</rt><rp>)</rp></ruby>えます。",
+      "hiragana": "しちゃくしたうえで、このふくをかうかどうかかんがえます。",
+      "katakana": "シチャクシタウエデ、コノフクヲカウカドウカカンガエマス。",
+      "okurigana": "試着(しちゃく)した上(うえ)で、この服(ふく)を買(か)うかどうか考(かんが)えます。",
+      "original": "試着した上で、この服を買うかどうか考えます。",
+      "romaji": "shichakushitauede,konofukuokaukadōkakangaemasu."
+    }
+  }
+}
