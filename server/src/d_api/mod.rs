@@ -131,6 +131,7 @@ pub(crate) fn text_response(status: StatusCode, body: String) -> Response {
 
 /// express.json(): JSON content-type bodies are parsed (invalid -> 400),
 /// anything else leaves req.body = {}.
+#[allow(clippy::result_large_err)] // mirrors axum handler return types
 pub(crate) fn parse_body(headers: &HeaderMap, bytes: &Bytes) -> Result<Value, Response> {
     let is_json = headers
         .get(header::CONTENT_TYPE)

@@ -161,8 +161,7 @@ pub fn analyze(seg: &Segmenter, text: &str) -> Vec<KToken> {
 /// kuroshiro util.js patchTokens, verbatim.
 pub fn patch_tokens(tokens: &mut Vec<KToken>) {
     // patch for token structure
-    for cr in 0..tokens.len() {
-        let t = &mut tokens[cr];
+    for t in tokens.iter_mut() {
         if has_japanese(&t.surface) {
             let reading = t.reading.clone().unwrap_or_default();
             if reading.is_empty() {
@@ -183,12 +182,15 @@ pub fn patch_tokens(tokens: &mut Vec<KToken>) {
     // patch for 助動詞"う" after 動詞
     let mut i = 0;
     while i < tokens.len() {
-        if tokens[i].pos == "助動詞" && (tokens[i].surface == "う" || tokens[i].surface == "ウ")
+        if tokens[i].pos == "助動詞"
+            && (tokens[i].surface == "う" || tokens[i].surface == "ウ")
+            && i >= 1
+            && tokens[i - 1].pos == "動詞"
         {
-            if i >= 1 && tokens[i - 1].pos == "動詞" {
+            {
                 let next = tokens.remove(i);
                 let prev = &mut tokens[i - 1];
-                prev.surface.push_str("う");
+                prev.surface.push('う');
                 match &mut prev.pronunciation {
                     Some(p) => p.push('ー'),
                     slot @ None => {
@@ -213,9 +215,9 @@ pub fn patch_tokens(tokens: &mut Vec<KToken>) {
         if (tokens[j].pos == "動詞" || tokens[j].pos == "形容詞")
             && surf_u.len() > 1
             && (*surf_u.last().unwrap() == 'っ' as u16 || *surf_u.last().unwrap() == 'ッ' as u16)
+            && j + 1 < tokens.len()
+            && (tokens[j + 1].pos == "動詞" || tokens[j + 1].pos == "助動詞")
         {
-            if j + 1 < tokens.len()
-                && (tokens[j + 1].pos == "動詞" || tokens[j + 1].pos == "助動詞")
             {
                 let next = tokens.remove(j + 1);
                 let prev = &mut tokens[j];

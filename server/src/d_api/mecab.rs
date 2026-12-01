@@ -7,6 +7,7 @@
 //!   - text == "-n"  -> echo prints nothing (no newline)
 //!   - dash echo always processes backslash escapes (\n \t \0ooo \c ...)
 //!   - output gets a trailing newline (unless \c cut it)
+//!
 //! MeCab then tokenizes per line, appending an "EOS" record after each line,
 //! and mecab-async drops the final EOS (`.slice(0, -2)` on the output lines).
 //!
