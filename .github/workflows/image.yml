@@ -85,6 +85,10 @@ jobs:
           # real exported page via the .html fallback (raw unicode slug)
           expect 200 "$B/grammarpoint/$(python3 -c 'import urllib.parse; print(urllib.parse.quote("A あるいは B (A aruiwa B)"))')"
           expect 200 "$B/about"
+          # precompressed UI: gzip clients get Content-Encoding, others plain html
+          curl -sI -H 'Accept-Encoding: gzip' "$B/about" | grep -qi '^content-encoding: gzip'
+          curl -s "$B/about" | grep -qi '<html'
+          ! curl -s "$B/" | grep -q googletagmanager
           expect 404 "$B/definitely-not-a-page"
           curl -s "$B/definitely-not-a-page" | grep -qi '<html'
           expect 404 "$B/e-api/v1/definitely-not-a-route"
