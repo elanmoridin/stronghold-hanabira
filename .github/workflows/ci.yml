@@ -144,7 +144,7 @@ jobs:
           done
           exit 1
       - name: verify contract (82 fixtures + 500-sentence corpus)
-        run: HANABIRA_BASE=http://localhost:8888 python3 tests/contract/verify.py
+        run: HANABIRA_BASE=http://localhost:8888 HANABIRA_CONTRACT_TARGET=legacy python3 tests/contract/verify.py
       - name: logs on failure
         if: failure()
         run: docker compose -f tests/contract/compose.ci.yaml logs --tail=200
