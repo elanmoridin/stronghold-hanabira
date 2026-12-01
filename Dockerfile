@@ -21,6 +21,17 @@ RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
 COPY frontend-next/ ./
 # next/font/google downloads fonts at build time (needs network, as in ci.yml).
 RUN npx next build && test -f out/index.html && test -f out/404.html
+# No telemetry: fail the build if any analytics/tag script sneaks back in.
+# Trim + precompress: drop unreferenced images (screenshots are bundled into
+# _next/static/media by import), then gzip text assets in place. Originals are
+# removed; hanabira-server serves .gz as-is to gzip clients and inflates it for
+# the rest (server/src/web.rs). Cuts the UI from ~313 MB to ~95 MB.
+RUN ! grep -rlE 'googletagmanager|google-analytics\.com|gtag/js' out \
+ && rm -rf out/img/screenshots out/img/cover_bak.jpg \
+ && find out -type f \( -name '*.html' -o -name '*.txt' -o -name '*.md' -o -name '*.js' \
+      -o -name '*.css' -o -name '*.svg' -o -name '*.xml' -o -name '*.json' \) \
+      -exec gzip -9 -n {} + \
+ && test -f out/index.html.gz && test -f out/404.html.gz && du -sh out
 
 # ---------- rust: cross-compiled server + native reference.db build -----------
 FROM --platform=$BUILDPLATFORM ${RUST_IMAGE} AS rust
