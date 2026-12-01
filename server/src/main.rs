@@ -2,6 +2,7 @@ mod config;
 mod d_api;
 mod e_api;
 mod f_api;
+mod web;
 
 use axum::{extract::State, routing::get, Json, Router};
 use serde::Serialize;
@@ -24,11 +25,34 @@ async fn health(State(pool): State<SqlitePool>) -> Json<Health> {
     })
 }
 
-fn app(pool: SqlitePool, ref_pool: SqlitePool) -> Router {
-    app_with(pool, ref_pool, d_api::AiConfig::from_env())
+/// API routes only (tests); `app()` adds the UI, audio and auth layers.
+#[cfg(test)]
+fn api(pool: SqlitePool, ref_pool: SqlitePool) -> Router {
+    api_with(
+        pool,
+        ref_pool,
+        d_api::AiConfig::from_env(),
+        std::path::PathBuf::from("/nonexistent/jitendex_audio"),
+    )
 }
 
-fn app_with(pool: SqlitePool, ref_pool: SqlitePool, ai: d_api::AiConfig) -> Router {
+fn app(pool: SqlitePool, ref_pool: SqlitePool, config: &config::Config) -> Router {
+    let api = api_with(
+        pool,
+        ref_pool,
+        d_api::AiConfig::from_env(),
+        config.jitendex_audio_dir.clone(),
+    );
+    let ui = web::with_ui(api, &config.static_dir, &config.audio_dir);
+    web::with_auth(ui, config.password.as_deref())
+}
+
+fn api_with(
+    pool: SqlitePool,
+    ref_pool: SqlitePool,
+    ai: d_api::AiConfig,
+    jitendex_audio_dir: std::path::PathBuf,
+) -> Router {
     Router::new()
         .route("/api/health", get(health))
         .with_state(pool.clone())
@@ -39,12 +63,36 @@ fn app_with(pool: SqlitePool, ref_pool: SqlitePool, ai: d_api::AiConfig) -> Rout
             pool.clone(),
             ref_pool.clone(),
             ai,
+            jitendex_audio_dir,
         )))
         .merge(f_api::router(f_api::FApiState { pool, ref_pool }))
 }
 
-#[tokio::main]
-async fn main() -> anyhow::Result<()> {
+fn main() -> anyhow::Result<()> {
+    match std::env::args().nth(1).as_deref() {
+        None => {}
+        Some("healthcheck") => {
+            let ok = web::healthcheck(config::port_from_env(), std::time::Duration::from_secs(3));
+            std::process::exit(if ok { 0 } else { 1 });
+        }
+        Some("--version" | "-V") => {
+            println!("hanabira-server {}", env!("CARGO_PKG_VERSION"));
+            return Ok(());
+        }
+        Some(other) => {
+            eprintln!(
+                "usage: hanabira-server [healthcheck | --version]\nunknown argument: {other}"
+            );
+            std::process::exit(2);
+        }
+    }
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?
+        .block_on(serve())
+}
+
+async fn serve() -> anyhow::Result<()> {
     tracing_subscriber::registry()
         .with(
             tracing_subscriber::EnvFilter::try_from_default_env()
@@ -86,7 +134,7 @@ async fn main() -> anyhow::Result<()> {
 
     let listener = tokio::net::TcpListener::bind(config.listen_addr()).await?;
     tracing::info!(addr = %config.listen_addr(), "listening");
-    axum::serve(listener, app(pool, ref_pool)).await?;
+    axum::serve(listener, app(pool, ref_pool, &config)).await?;
     Ok(())
 }
 
@@ -110,7 +158,7 @@ mod tests {
             .connect("sqlite::memory:")
             .await
             .unwrap();
-        let resp = app(pool, ref_pool)
+        let resp = api(pool, ref_pool)
             .oneshot(
                 Request::builder()
                     .uri("/api/health")

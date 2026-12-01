@@ -7,8 +7,10 @@ license.workspace = true
 [dependencies]
 anyhow = "1"
 axum = "0.8"
+base64 = "0.22"
 chrono = "0.4"
 lindera = { version = "7.2.0", features = ["embed-jumandic", "embed-ipadic"] }
+percent-encoding = "2"
 rand = "0.9"
 regex = "1.13.2"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
@@ -16,9 +18,10 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros"] }
+subtle = "2"
 tokio = { version = "1", features = ["full"] }
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.6", features = ["fs"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
-[dev-dependencies]
-tower = { version = "0.5", features = ["util"] }

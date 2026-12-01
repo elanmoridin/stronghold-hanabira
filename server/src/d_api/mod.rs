@@ -52,7 +52,14 @@ pub struct DApiState {
 }
 
 impl DApiState {
-    pub fn new(pool: SqlitePool, ref_pool: SqlitePool, ai_config: AiConfig) -> Self {
+    /// `audio_dir` is the jitendex audio dir (config: HANABIRA_JITENDEX_AUDIO_DIR,
+    /// default `<HANABIRA_AUDIO_DIR>/jitendex_audio`).
+    pub fn new(
+        pool: SqlitePool,
+        ref_pool: SqlitePool,
+        ai_config: AiConfig,
+        audio_dir: PathBuf,
+    ) -> Self {
         let http = reqwest::Client::builder()
             .timeout(std::time::Duration::from_secs(120))
             .build()
@@ -62,9 +69,7 @@ impl DApiState {
             pool,
             ai: std::sync::Arc::new(ai::Ai::new(ai_config)),
             http,
-            audio_dir: std::env::var("HANABIRA_JITENDEX_AUDIO_DIR")
-                .map(PathBuf::from)
-                .unwrap_or_else(|_| PathBuf::from("/data/jitendex_audio")),
+            audio_dir,
         }
     }
 }
