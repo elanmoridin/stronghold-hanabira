@@ -17,7 +17,7 @@ FROM --platform=$BUILDPLATFORM ${NODE_IMAGE} AS ui
 ENV NEXT_TELEMETRY_DISABLED=1
 WORKDIR /src/frontend-next
 COPY frontend-next/package.json frontend-next/package-lock.json ./
-RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
+RUN --mount=type=cache,target=/root/.npm,sharing=locked npm ci --no-audit --no-fund
 COPY frontend-next/ ./
 # next/font/google downloads fonts at build time (needs network, as in ci.yml).
 RUN npx next build && test -f out/index.html && test -f out/404.html
@@ -43,7 +43,7 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/* \
  && pip3 install --no-cache-dir --break-system-packages "ziglang==${ZIGLANG_VERSION}" \
  && rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
+RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     cargo install cargo-zigbuild --locked --version "${CARGO_ZIGBUILD_VERSION}"
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
@@ -54,8 +54,11 @@ COPY backend/dictionary/radicals/ backend/dictionary/radicals/
 COPY backend/express/ backend/express/
 COPY scripts/fetch-dictdata.sh scripts/
 
+# Cache mounts shared across platforms use sharing=locked: release.yml builds
+# amd64+arm64 in parallel and concurrent unpacks into one cargo registry fail
+# with "failed to unpack package ... File exists".
 # Server: static musl binary for the TARGET arch (zig as linker/cc).
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
+RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,target=/src/target,id=hanabira-target-${TARGETARCH} \
     set -eux; \
     case "${TARGETARCH}" in \
@@ -69,8 +72,8 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 
 # reference.db: build-reference runs NATIVELY on the build platform; the
 # sqlite file it writes is arch-independent.
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/src/target,id=hanabira-target-native \
+RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,target=/src/target,id=hanabira-target-native,sharing=locked \
     set -eux; \
     cargo build --release --locked -p hanabira-build-reference; \
     scripts/fetch-dictdata.sh /tmp/dictdata; \
