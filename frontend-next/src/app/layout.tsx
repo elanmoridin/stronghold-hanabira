@@ -7,13 +7,11 @@ import Nav from "@/components/Nav";
 import DashboardNav from "@/components/DashboardNav";
 import Sidebar from "@/components/Sidebar";
 import Footer from "@/components/Footer";
-import CookieConsent from "@/components/CookieConsent";
 
+import CookieConsent from "@/components/CookieConsent";
 import Script from "next/script";
 import Head from "next/head";
 
-import { GoogleAnalytics } from '@next/third-parties/google'
-import { GoogleTagManager } from '@next/third-parties/google'
 
 import { Providers } from "./providers";
 
@@ -24,7 +22,7 @@ import { Providers } from "./providers";
 //import config from "@/../config.json"; // Adjust the path if needed
 //const GA_MEASUREMENT_ID = config.GA_MEASUREMENT_ID; // Use the value from config.json
 
-const GA_MEASUREMENT_ID = process.env.GA_MEASUREMENT_ID;
+// No analytics/telemetry: self-hosted builds make no third-party requests.
 
 
 
@@ -75,19 +73,6 @@ export default function RootLayout({
       </Head>
       <body className={inter.className}>
         
-        {/* Google Analytics Scripts */}
-        {/* <Script
-          src={`https://www.googletagmanager.com/gtag/js?id=${GA_MEASUREMENT_ID}`}
-          strategy="afterInteractive"
-        />
-        <Script id="google-analytics" strategy="afterInteractive">
-          {`
-            window.dataLayer = window.dataLayer || [];
-            function gtag(){window.dataLayer.push(arguments);}
-            gtag('js', new Date());
-            gtag('config', '${GA_MEASUREMENT_ID}');
-          `}
-        </Script> */}
 
         {/* Page Layout */}
         <div className="h-full grid lg:grid-cols-body overflow-auto">
@@ -103,8 +88,6 @@ export default function RootLayout({
       </body>
 
 
-      <GoogleAnalytics gaId={GA_MEASUREMENT_ID} />
-      {/* <GoogleTagManager gtmId={GA_MEASUREMENT_ID} /> */}
     </html>
     </Providers>
   );

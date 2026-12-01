@@ -7,6 +7,10 @@
 //!   `<path>.html`, then `<path>/index.html`, else status 404 with the body of
 //!   `/404.html`. Files go through tower-http `ServeFile` (Range,
 //!   Last-Modified/If-Modified-Since, content-type from mime_guess).
+//! - Precompressed UI: the image build gzips text assets and deletes the
+//!   originals, so `foo.html` may exist only as `foo.html.gz`. Clients that
+//!   accept gzip get the `.gz` bytes as-is (`Content-Encoding: gzip`);
+//!   others get it decompressed in memory. Plain files still work unchanged.
 //! - Audio: `/audio/*` from `HANABIRA_AUDIO_DIR` via tower-http `ServeDir`
 //!   (Range support, traversal-safe, missing file = 404).
 //! - Auth: if `HANABIRA_PASSWORD` is set, every route except
@@ -79,28 +83,41 @@ fn safe_segments(path: &str) -> Option<Vec<String>> {
     Some(out)
 }
 
-/// nginx `try_files $uri $uri.html $uri/` over `dir`.
+/// `p.gz` next to `p`.
+fn gz_path(p: &Path) -> PathBuf {
+    let mut s = p.as_os_str().to_os_string();
+    s.push(".gz");
+    PathBuf::from(s)
+}
+
+/// A logical file exists if it or its precompressed `.gz` twin does.
+fn exists(p: &Path) -> bool {
+    p.is_file() || gz_path(p).is_file()
+}
+
+/// nginx `try_files $uri $uri.html $uri/` over `dir`. Returns the *logical*
+/// path (without `.gz`); the file may exist only precompressed.
 pub fn resolve(dir: &Path, path: &str) -> Option<PathBuf> {
     let segs = safe_segments(path)?;
     if segs.is_empty() {
         let index = dir.join("index.html");
-        return index.is_file().then_some(index);
+        return exists(&index).then_some(index);
     }
     let mut base = dir.to_path_buf();
     for s in &segs {
         base.push(s);
     }
-    if base.is_file() {
+    if base.is_file() || (base.extension().is_none_or(|e| e != "gz") && gz_path(&base).is_file()) {
         return Some(base);
     }
     let mut html = base.clone().into_os_string();
     html.push(".html");
     let html = PathBuf::from(html);
-    if html.is_file() {
+    if exists(&html) {
         return Some(html);
     }
     let index = base.join("index.html");
-    index.is_file().then_some(index)
+    exists(&index).then_some(index)
 }
 
 fn plain_404() -> Response {
@@ -126,15 +143,86 @@ fn add_charset(resp: &mut Response) {
     }
 }
 
-async fn serve_file(path: PathBuf, req: Request) -> Response {
-    match ServeFile::new(path).oneshot(req).await {
-        Ok(r) => {
-            let mut r = r.map(Body::new);
-            add_charset(&mut r);
-            r
+/// Does the request's `Accept-Encoding` allow gzip (q > 0)?
+fn accepts_gzip(req: &Request) -> bool {
+    let Some(v) = req
+        .headers()
+        .get(header::ACCEPT_ENCODING)
+        .and_then(|v| v.to_str().ok())
+    else {
+        return false;
+    };
+    v.split(',').any(|item| {
+        let mut parts = item.split(';');
+        let name = parts.next().unwrap_or("").trim();
+        if !name.eq_ignore_ascii_case("gzip") && name != "*" {
+            return false;
         }
-        Err(never) => match never {},
+        !parts.any(|p| {
+            let p = p.trim().replace(' ', "");
+            p == "q=0" || p.starts_with("q=0.") && p[4..].chars().all(|c| c == '0')
+        })
+    })
+}
+
+fn mime_for(path: &Path) -> mime_guess::Mime {
+    mime_guess::from_path(path).first_or_octet_stream()
+}
+
+/// Read a logical file, decompressing its `.gz` twin if that's all there is.
+async fn read_logical(path: &Path) -> std::io::Result<Vec<u8>> {
+    match tokio::fs::read(path).await {
+        Ok(b) => Ok(b),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            let gz = tokio::fs::read(gz_path(path)).await?;
+            tokio::task::spawn_blocking(move || {
+                use std::io::Read;
+                let mut out = Vec::new();
+                flate2::read::GzDecoder::new(&gz[..]).read_to_end(&mut out)?;
+                Ok(out)
+            })
+            .await
+            .map_err(std::io::Error::other)?
+        }
+        Err(e) => Err(e),
     }
+}
+
+async fn serve_file(path: PathBuf, req: Request) -> Response {
+    let has_gz = gz_path(&path).is_file();
+    let mut r = if path.is_file() || accepts_gzip(&req) {
+        // ServeFile picks `path.gz` when negotiated, else the plain file.
+        let svc = ServeFile::new_with_mime(&path, &mime_for(&path)).precompressed_gzip();
+        match svc.oneshot(req).await {
+            Ok(r) => r.map(Body::new),
+            Err(never) => match never {},
+        }
+    } else {
+        // Only `.gz` exists and the client can't take gzip: inflate it.
+        let is_head = req.method() == Method::HEAD;
+        match read_logical(&path).await {
+            Ok(body) => {
+                let len = body.len();
+                let body = if is_head { Vec::new() } else { body };
+                let mut r = (
+                    StatusCode::OK,
+                    [(header::CONTENT_TYPE, mime_for(&path).to_string())],
+                    body,
+                )
+                    .into_response();
+                r.headers_mut()
+                    .insert(header::CONTENT_LENGTH, HeaderValue::from(len));
+                r
+            }
+            Err(_) => plain_404(),
+        }
+    };
+    if has_gz {
+        r.headers_mut()
+            .insert(header::VARY, HeaderValue::from_static("accept-encoding"));
+    }
+    add_charset(&mut r);
+    r
 }
 
 async fn static_fallback(st: StaticState, req: Request) -> Response {
@@ -154,7 +242,7 @@ async fn static_fallback(st: StaticState, req: Request) -> Response {
     }
     // try_files' last resort: /404.html body with a 404 status.
     let is_head = req.method() == Method::HEAD;
-    match tokio::fs::read(st.dir.join("404.html")).await {
+    match read_logical(&st.dir.join("404.html")).await {
         Ok(body) => {
             let body = if is_head { Vec::new() } else { body };
             (
@@ -326,6 +414,142 @@ mod tests {
         let mp3: Vec<u8> = (0u8..=255).cycle().take(4096).collect();
         std::fs::write(audio.join("japanese/kana/a.mp3"), mp3).unwrap();
         (st, audio)
+    }
+
+    fn gz(bytes: &[u8]) -> Vec<u8> {
+        use std::io::Write;
+        let mut e = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        e.write_all(bytes).unwrap();
+        e.finish().unwrap()
+    }
+
+    /// Image layout: text assets exist only as `.gz`.
+    fn gz_fixture() -> PathBuf {
+        let st = tmpdir("gzsite").join("static");
+        let gp = st.join("japanese/grammarpoint");
+        std::fs::create_dir_all(&gp).unwrap();
+        std::fs::create_dir_all(st.join("docs")).unwrap();
+        std::fs::write(st.join("index.html.gz"), gz(b"<html>home</html>")).unwrap();
+        std::fs::write(st.join("404.html.gz"), gz(b"<html>custom 404</html>")).unwrap();
+        std::fs::write(st.join("about.html.gz"), gz(b"<html>about</html>")).unwrap();
+        std::fs::write(st.join("docs/index.html.gz"), gz(b"<html>docs</html>")).unwrap();
+        std::fs::write(st.join("app.js.gz"), gz(b"console.log(1)")).unwrap();
+        std::fs::write(
+            gp.join("Noun + ぐるみ (〜gurumi).html.gz"),
+            gz("<html>ぐるみ</html>".as_bytes()),
+        )
+        .unwrap();
+        std::fs::write(st.join("logo.png"), [137u8, 80, 78, 71]).unwrap();
+        st
+    }
+
+    fn req_enc(uri: &str, enc: Option<&str>) -> HttpRequest<Body> {
+        let mut b = HttpRequest::builder().uri(uri);
+        if let Some(e) = enc {
+            b = b.header(header::ACCEPT_ENCODING, e);
+        }
+        b.body(Body::empty()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn precompressed_gzip_negotiation() {
+        let st = gz_fixture();
+        let app = with_ui(api(), &st, Path::new("/nonexistent"));
+        for (uri, body, ct) in [
+            ("/", "<html>home</html>", "text/html"),
+            ("/about", "<html>about</html>", "text/html"),
+            ("/about.html", "<html>about</html>", "text/html"),
+            ("/docs", "<html>docs</html>", "text/html"),
+            ("/app.js", "console.log(1)", "text/javascript"),
+            (
+                "/japanese/grammarpoint/Noun%20+%20%E3%81%90%E3%82%8B%E3%81%BF%20(%E3%80%9Cgurumi)",
+                "<html>ぐるみ</html>",
+                "text/html",
+            ),
+        ] {
+            // gzip-capable client: raw .gz bytes + Content-Encoding.
+            let r = app
+                .clone()
+                .oneshot(req_enc(uri, Some("gzip, deflate, br")))
+                .await
+                .unwrap();
+            assert_eq!(r.status(), StatusCode::OK, "{uri}");
+            assert_eq!(r.headers()[header::CONTENT_ENCODING], "gzip", "{uri}");
+            assert_eq!(r.headers()[header::VARY], "accept-encoding", "{uri}");
+            let ctv = r.headers()[header::CONTENT_TYPE]
+                .to_str()
+                .unwrap()
+                .to_string();
+            assert!(
+                ctv.starts_with(ct) && ctv.contains("charset=utf-8"),
+                "{uri}: {ctv}"
+            );
+            let raw = axum::body::to_bytes(r.into_body(), usize::MAX)
+                .await
+                .unwrap();
+            let mut out = String::new();
+            use std::io::Read;
+            flate2::read::GzDecoder::new(&raw[..])
+                .read_to_string(&mut out)
+                .unwrap();
+            assert_eq!(out, body, "{uri}");
+
+            // No Accept-Encoding / gzip refused: inflated server-side.
+            for enc in [None, Some("identity"), Some("gzip;q=0, br")] {
+                let r = app.clone().oneshot(req_enc(uri, enc)).await.unwrap();
+                assert_eq!(r.status(), StatusCode::OK, "{uri} {enc:?}");
+                assert!(r.headers().get(header::CONTENT_ENCODING).is_none());
+                assert!(r.headers()[header::CONTENT_TYPE]
+                    .to_str()
+                    .unwrap()
+                    .starts_with(ct));
+                assert_eq!(body_string(r).await, body, "{uri} {enc:?}");
+            }
+        }
+        // Binary asset without a .gz twin is served plain either way.
+        let r = app
+            .clone()
+            .oneshot(req_enc("/logo.png", Some("gzip")))
+            .await
+            .unwrap();
+        assert_eq!(r.status(), StatusCode::OK);
+        assert!(r.headers().get(header::CONTENT_ENCODING).is_none());
+        // 404 page body comes from 404.html.gz.
+        let r = app.clone().oneshot(req_enc("/nope", None)).await.unwrap();
+        assert_eq!(r.status(), StatusCode::NOT_FOUND);
+        assert_eq!(body_string(r).await, "<html>custom 404</html>");
+        // HEAD on an inflated file: correct length, empty body.
+        let r = app
+            .clone()
+            .oneshot(
+                HttpRequest::builder()
+                    .method(Method::HEAD)
+                    .uri("/about")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(r.status(), StatusCode::OK);
+        assert_eq!(r.headers()[header::CONTENT_LENGTH], "18");
+        assert_eq!(body_string(r).await, "");
+    }
+
+    #[test]
+    fn accept_encoding_parsing() {
+        let mk = |v: &str| {
+            let mut r = Request::new(Body::empty());
+            r.headers_mut()
+                .insert(header::ACCEPT_ENCODING, HeaderValue::from_str(v).unwrap());
+            accepts_gzip(&r)
+        };
+        assert!(mk("gzip"));
+        assert!(mk("br, GZIP;q=0.5"));
+        assert!(mk("*"));
+        assert!(!mk("br"));
+        assert!(!mk("gzip;q=0"));
+        assert!(!mk("gzip; q=0.000"));
+        assert!(!accepts_gzip(&Request::new(Body::empty())));
     }
 
     fn api() -> Router {

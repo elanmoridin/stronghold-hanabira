@@ -38,15 +38,37 @@ fn re_xml() -> &'static Regex {
     })
 }
 
+/// YouTube video ids are exactly 11 of `[A-Za-z0-9_-]`.
+fn valid_id(id: &str) -> bool {
+    id.len() == 11
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
 /// retrieveVideoId: 11 UTF-16 units -> as-is, else regex capture.
+/// Hardened vs legacy: the id must be `[A-Za-z0-9_-]{11}` so nothing a caller
+/// sends can alter the fixed `https://www.youtube.com/watch?v=` request.
 fn video_id(v: &str) -> Option<String> {
-    if v.encode_utf16().count() == 11 {
-        return Some(v.to_string());
-    }
-    re_youtube()
-        .captures(v)
-        .and_then(|c| c.get(1))
-        .map(|m| m.as_str().to_string())
+    let id = if v.encode_utf16().count() == 11 {
+        v.to_string()
+    } else {
+        re_youtube().captures(v)?.get(1)?.as_str().to_string()
+    };
+    valid_id(&id).then_some(id)
+}
+
+/// SSRF guard: the caption track URL comes from YouTube's page; only follow it
+/// if it is https on youtube.com (no userinfo tricks, no other hosts).
+fn caption_url_ok(u: &str) -> bool {
+    let Ok(url) = reqwest::Url::parse(u) else {
+        return false;
+    };
+    url.scheme() == "https"
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.port().is_none()
+        && matches!(url.host_str(), Some(h) if h == "youtube.com" || h.ends_with(".youtube.com"))
 }
 
 /// Minimal `he.decode`: numeric references + the named entities YouTube emits.
@@ -137,6 +159,9 @@ async fn fetch_transcript(s: &DApiState, url: &str, lang: &str) -> Result<Vec<Va
         .find(|t| t.get("languageCode").and_then(Value::as_str) == Some(lang))
         .ok_or(())?;
     let base = track.get("baseUrl").and_then(Value::as_str).ok_or(())?;
+    if !caption_url_ok(base) {
+        return Err(());
+    }
     let resp = s
         .http
         .get(base)
@@ -208,6 +233,25 @@ mod tests {
             Some("mjzZ5i9i2rY")
         );
         assert!(video_id("nope").is_none());
+        // 11 chars but not an id: rejected (could otherwise inject into the URL)
+        assert!(video_id("a#@evil.com").is_none());
+        assert!(video_id("../../x?y=1").is_none());
+        assert!(video_id("ab&list=xyz").is_none());
+    }
+
+    #[test]
+    fn caption_url_guard() {
+        assert!(caption_url_ok(
+            "https://www.youtube.com/api/timedtext?v=x&lang=ja"
+        ));
+        assert!(caption_url_ok("https://youtube.com/api/timedtext"));
+        assert!(!caption_url_ok("http://www.youtube.com/api/timedtext"));
+        assert!(!caption_url_ok("https://evil.com/?youtube.com"));
+        assert!(!caption_url_ok("https://www.youtube.com.evil.com/x"));
+        assert!(!caption_url_ok("https://www.youtube.com@169.254.169.254/x"));
+        assert!(!caption_url_ok("https://www.youtube.com:8443/x"));
+        assert!(!caption_url_ok("https://127.0.0.1/x"));
+        assert!(!caption_url_ok("file:///etc/passwd"));
     }
 
     #[test]

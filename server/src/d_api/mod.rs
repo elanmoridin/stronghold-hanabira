@@ -62,6 +62,9 @@ impl DApiState {
     ) -> Self {
         let http = reqwest::Client::builder()
             .timeout(std::time::Duration::from_secs(120))
+            // Outbound hosts are fixed (YouTube, DeepL, configured OpenAI
+            // base); never follow a redirect somewhere else.
+            .redirect(reqwest::redirect::Policy::none())
             .build()
             .expect("reqwest client");
         Self {
